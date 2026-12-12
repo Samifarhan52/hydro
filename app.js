@@ -551,9 +551,11 @@
       details: document.getElementById("fDetails")
     };
 
-    function buildWhatsAppHref() {
+    function buildWhatsAppUrl(ticketId) {
       const msg = [
-        "HydroFlow Dubai — Official Service Dispatch Request",
+        ticketId
+          ? `HydroFlow Dubai — Dispatch Ticket ${ticketId}`
+          : "HydroFlow Dubai — Official Service Dispatch Request",
         `• Service: ${fields.service.value}`,
         `• Facility: ${fields.facility.value}`,
         `• Dubai Area: ${fields.area.value}`,
@@ -561,41 +563,37 @@
         fields.name.value.trim() ? `• Contact: ${fields.name.value.trim()}` : null,
         fields.company.value.trim() ? `• Property/Company: ${fields.company.value.trim()}` : null,
         fields.phone.value.trim() ? `• Phone: ${fields.phone.value.trim()}` : null,
+        fields.email?.value.trim() ? `• Email: ${fields.email.value.trim()}` : null,
         fields.details.value.trim() ? `• Scope: ${fields.details.value.trim()}` : null
       ].filter(Boolean).join("\n");
-      if (waBriefBtn) waBriefBtn.href = `${WA_BASE}?text=${encodeURIComponent(msg)}`;
+      return `${WA_BASE}?text=${encodeURIComponent(msg)}`;
     }
 
-    Object.values(fields).forEach((el) => {
-      if (!el) return;
-      el.addEventListener("input", () => {
-        el.classList.remove("invalid");
-        buildWhatsAppHref();
-      });
-      el.addEventListener("change", buildWhatsAppHref);
-    });
-    buildWhatsAppHref();
+    function syncWhatsAppHref(ticketId) {
+      const url = buildWhatsAppUrl(ticketId);
+      if (waBriefBtn) waBriefBtn.href = url;
+      return url;
+    }
 
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
+    function validateDispatchFields() {
       const lang = getLang();
-      let hasError = false;
+      let firstInvalid = null;
 
       const phoneDigits = fields.phone.value.replace(/\D/g, "");
       if (fields.name.value.trim().length < 2) {
         fields.name.classList.add("invalid");
-        hasError = true;
+        firstInvalid = firstInvalid || fields.name;
       }
       if (phoneDigits.length < 8) {
         fields.phone.classList.add("invalid");
-        hasError = true;
+        firstInvalid = firstInvalid || fields.phone;
       }
       if (fields.details.value.trim().length < 10) {
         fields.details.classList.add("invalid");
-        hasError = true;
+        firstInvalid = firstInvalid || fields.details;
       }
 
-      if (hasError) {
+      if (firstInvalid) {
         statusBox.hidden = false;
         statusBox.className = "dispatch-status error";
         statusBox.textContent =
@@ -604,20 +602,74 @@
             : lang === "hi"
               ? "कृपया पूरा नाम, मान्य मोबाइल नंबर (कम से कम 8 अंक) और कार्य विवरण (कम से कम 10 अक्षर) भरें।"
               : "Action Required: Enter a valid Full Name, UAE Mobile Number (min 8 digits), and Technical Scope (min 10 characters).";
-        return;
+        firstInvalid.focus();
+        return false;
       }
+      return true;
+    }
 
+    function processDispatchAndOpenWhatsApp(openWindow) {
+      if (!validateDispatchFields()) return null;
+
+      const lang = getLang();
       const ticketId = `HF-DXB-${Math.floor(1000 + Math.random() * 9000)}`;
+      const waUrl = syncWhatsAppHref(ticketId);
+
       statusBox.hidden = false;
       statusBox.className = "dispatch-status success";
-      statusBox.textContent =
+      statusBox.innerHTML = "";
+
+      const summary = document.createElement("div");
+      summary.textContent =
         lang === "ar"
-          ? `تم تسجيل طلب التنفيذ رقم ${ticketId} بنجاح (${fields.service.value} - ${fields.area.value}). سيتواصل معك المهندس على ${fields.phone.value.trim()} أو اتصل فوراً على ${PHONE_DISPLAY}.`
+          ? `تم تسجيل طلب التنفيذ رقم ${ticketId} (${fields.service.value} - ${fields.area.value}). جاري فتح واتساب لإرسال التفاصيل إلى ${PHONE_DISPLAY}...`
           : lang === "hi"
-            ? `डिस्पैच टिकट ${ticketId} दर्ज हो गया है (${fields.service.value} - ${fields.area.value})। हमारे इंजीनियर ${fields.phone.value.trim()} पर कॉल करेंगे या सीधे ${PHONE_DISPLAY} पर कॉल करें।`
-            : `Dispatch Ticket ${ticketId} Confirmed — ${fields.service.value} (${fields.area.value} | ${fields.priority.value}). Our duty engineer will contact ${fields.phone.value.trim()} shortly, or call ${PHONE_DISPLAY} for immediate mobilization.`;
-      buildWhatsAppHref();
+            ? `डिस्पैच टिकट ${ticketId} तैयार है (${fields.service.value} - ${fields.area.value})। ${PHONE_DISPLAY} पर विवरण भेजने के लिए WhatsApp खुल रहा है...`
+            : `Dispatch Ticket ${ticketId} Ready — ${fields.service.value} (${fields.area.value} | ${fields.priority.value}). Opening WhatsApp to send your brief to ${PHONE_DISPLAY}.`;
+
+      const fallbackLink = document.createElement("a");
+      fallbackLink.href = waUrl;
+      fallbackLink.target = "_blank";
+      fallbackLink.rel = "noopener";
+      fallbackLink.className = "neu-btn neu-btn-whatsapp";
+      fallbackLink.style.marginTop = "0.75rem";
+      fallbackLink.textContent =
+        lang === "ar"
+          ? "إرسال عبر واتساب الآن ←"
+          : lang === "hi"
+            ? "अभी WhatsApp पर भेजें →"
+            : "Open WhatsApp Dispatch Chat →";
+
+      statusBox.appendChild(summary);
+      statusBox.appendChild(fallbackLink);
+
+      if (openWindow) {
+        window.open(waUrl, "_blank", "noopener");
+      }
+      return waUrl;
+    }
+
+    Object.values(fields).forEach((el) => {
+      if (!el) return;
+      el.addEventListener("input", () => {
+        el.classList.remove("invalid");
+        syncWhatsAppHref();
+      });
+      el.addEventListener("change", () => syncWhatsAppHref());
     });
+    syncWhatsAppHref();
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      processDispatchAndOpenWhatsApp(true);
+    });
+
+    if (waBriefBtn) {
+      waBriefBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        processDispatchAndOpenWhatsApp(true);
+      });
+    }
   }
 
   document.addEventListener("DOMContentLoaded", () => {
